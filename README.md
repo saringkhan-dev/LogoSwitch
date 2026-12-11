@@ -14,6 +14,10 @@ The MacBook Pro with PROLED XDR Display has an illuminated Apple logo on its lid
 Terminal command to turn it off and nothing else. LogoSwitch puts a small Apple logo in your menu bar that
 lets you dim it, switch it off and on, and make it pulse, without a password.
 
+<p align="center">
+  <img src="docs/menu.png" width="350" alt="The LogoSwitch menu: a logo brightness slider at 70%, Turn Logo Light Off, Auto, Logo Effect, a keyboard backlight slider, Keyboard Effect, Open at Login, Check for Updates and Quit">
+</p>
+
 ## What it does
 
 **Logo light**
