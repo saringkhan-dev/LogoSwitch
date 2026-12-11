@@ -292,14 +292,21 @@ if let i = CommandLine.arguments.firstIndex(of: "--keyboard"), CommandLine.argum
     exit(keyboard.brightness == nil ? 1 : 0)
 }
 
+// macOS 26 and later track a plain NSSlider without the classic modal loop. Inside a menu that left the menu
+// dead the next time it opened (real mouse only: the sliders took no clicks). A subclass that overrides
+// mouseDown, even just to call super, gets the classic loop back, and with it the menu kept working.
+final class MenuSlider: NSSlider {
+    override func mouseDown(with event: NSEvent) { super.mouseDown(with: event) }
+}
+
 final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let logo = Logo()
     let keyboard = Keyboard()
     let mic = Mic()
     let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     let statusLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
-    let slider = NSSlider(value: 100, minValue: 0, maxValue: 100, target: nil, action: #selector(sliderMoved))  // percent
-    let keyboardSlider = NSSlider(value: 0.5, minValue: 0, maxValue: 1, target: nil, action: #selector(keyboardMoved))
+    let slider = MenuSlider(value: 100, minValue: 0, maxValue: 100, target: nil, action: #selector(sliderMoved))  // percent
+    let keyboardSlider = MenuSlider(value: 0.5, minValue: 0, maxValue: 1, target: nil, action: #selector(keyboardMoved))
     let toggleItem = NSMenuItem(title: "", action: #selector(toggle), keyEquivalent: "")
     let autoItem = NSMenuItem(title: "Auto (Follow Screen Brightness)", action: #selector(useAppleCurve), keyEquivalent: "")
     let effectsItem = NSMenuItem(title: "Logo Effect", action: nil, keyEquivalent: "")
@@ -382,9 +389,9 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return item
     }
 
-    // shortcut: the timer also runs while the menu is open, doing nothing. Without it a menu reopened after an
-    // adjustment stayed frozen under a real mouse (seen on macOS 27, where a system process hosts the icon); with a
-    // timer ticking, as during an effect, it never did. The cause was not pinned down: drop this if AppKit changes.
+    // shortcut: the timer also runs while the menu is open, doing nothing. It did not cure the dead menu by itself
+    // (MenuSlider did), but the only build confirmed with a real mouse had both, so it stays until one without it
+    // has been confirmed too.
     var menuOpen = false
     func menuWillOpen(_ menu: NSMenu) {
         menuOpen = true
