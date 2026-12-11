@@ -102,6 +102,9 @@ Effects are a 20 Hz timer that computes a brightness from the time and writes it
 - **Private APIs.** None of this is supported by Apple. A macOS update can break any part of it.
 - **Calibrated on one Mac.** The slider range and Apple's default curve are numbers measured on a single
   machine. On another model the slider may have dead zones at the ends.
+- **Dark rooms cap the logo.** When the ambient light sensor reads darkness, macOS itself limits the logo to
+  about a third of its full output, whatever the screen brightness. In the dark the upper part of the slider
+  therefore changes nothing. Measured on one Mac: everything above roughly 20% looked the same.
 - **The LED is slow.** The logo takes about half a second to follow a change, and that cannot be shortened.
   Effects are paced for it, and Follow Ambient Sound lags the sound by about that much.
 - **Effects touch the screen brightness.** While a logo effect runs, LogoSwitch re-applies the current
