@@ -386,7 +386,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // Shows what the system reports, not what this app last asked for. While an effect runs the live level is
     // somewhere mid-swing, so the effect's peak is shown instead.
-    func refresh() {
+    func refresh(keepSlider: Bool = false) {
         let systemOff = logo.systemOff
         let level = logoRunning ? nits(percent: peak) : logo.level
         let lit = !systemOff && level != 0
@@ -395,7 +395,9 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             : logoRunning ? "\(effect.title) · peak \(Int(shown.rounded()))%"
             : level == nil ? "Logo Light: Auto" : "Logo Light: \(Int(shown.rounded()))%"
         statusLine.title = status
-        slider.doubleValue = shown
+        // Mid-drag the knob belongs to the mouse: writing the system's value back would yank it whenever
+        // anything else (another logo app, a second copy, Terminal) sets the light at the same moment.
+        if !keepSlider { slider.doubleValue = shown }
         slider.isEnabled = !systemOff && logo.available
         toggleItem.title = lit ? "Turn Logo Light Off" : systemOff ? "Turn Logo Light On (asks for password)" : "Turn Logo Light On"
         autoItem.state = lit && level == nil ? .on : .off
@@ -490,7 +492,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc func sliderMoved() {
         if logoRunning { peak = max(slider.doubleValue, 1) } else { logo.level = nits(percent: slider.doubleValue) }
-        refresh()
+        refresh(keepSlider: true)
     }
 
     @objc func keyboardMoved() {
