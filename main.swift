@@ -382,7 +382,19 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return item
     }
 
-    func menuWillOpen(_ menu: NSMenu) { refresh() }  // pick up changes made elsewhere (Terminal, other apps, keys)
+    // shortcut: the timer also runs while the menu is open, doing nothing. Without it a menu reopened after an
+    // adjustment stayed frozen under a real mouse (seen on macOS 27, where a system process hosts the icon); with a
+    // timer ticking, as during an effect, it never did. The cause was not pinned down: drop this if AppKit changes.
+    var menuOpen = false
+    func menuWillOpen(_ menu: NSMenu) {
+        menuOpen = true
+        syncTimer()
+        refresh()  // pick up changes made elsewhere (Terminal, other apps, keys)
+    }
+    func menuDidClose(_ menu: NSMenu) {
+        menuOpen = false
+        syncTimer()
+    }
 
     // Shows what the system reports, not what this app last asked for. While an effect runs the live level is
     // somewhere mid-swing, so the effect's peak is shown instead.
@@ -417,14 +429,14 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: Effects
 
-    // One timer drives both lights and runs only while some effect is on.
+    // One timer drives both lights. It runs while some effect is on or the menu is open.
     func syncTimer() {
         if effect != .sound { mic.stop() }
         lastSent = -1
-        let needed = effect != .steady || keyEffect != .steady
+        let needed = menuOpen || effect != .steady || keyEffect != .steady
         if needed, timer == nil {
             // App Nap would stretch the rhythm of an app that has no window.
-            activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "light effect")
+            activity = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "light effect or open menu")
             effectStart = Date()
             let timer = Timer(timeInterval: 0.05, target: self, selector: #selector(tick), userInfo: nil, repeats: true)
             RunLoop.main.add(timer, forMode: .common)  // keeps the rhythm while the menu is open
