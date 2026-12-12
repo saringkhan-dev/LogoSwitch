@@ -363,6 +363,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
                       toggleItem, autoItem, effectsItem, .separator(),
                       NSMenuItem(title: "Keyboard Backlight", action: nil, keyEquivalent: ""),
                       sliderItem(keyboardSlider, label: "Keyboard brightness"), keyEffectsItem, .separator(),
+                      NSMenuItem(title: "Float Safari Video", action: #selector(floatVideo), keyEquivalent: ""), .separator(),
                       loginItem, updateItem, .separator(),
                       NSMenuItem(title: "Quit LogoSwitch", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")]
         statusItem.menu = menu
@@ -566,6 +567,49 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             installer.executableURL = URL(fileURLWithPath: "/bin/sh")
             installer.arguments = ["-c", installCommand]
             do { try installer.run() } catch { NSAlert(error: error).runModal() }
+        }
+    }
+
+    // Safari's own Picture in Picture for the video in its front tab: a floating window with only the video,
+    // which keeps playing when Safari is covered. Again puts the video back in the page.
+    // Needs Safari's "Allow JavaScript from Apple Events" and the user's OK to control Safari.
+    // shortcut: Safari only, and only a <video> of the page itself (not one inside a frame from another site).
+    func askSafari(_ javaScript: String) -> (String?, NSDictionary?) {  // no double quotes or backslashes in javaScript
+        var error: NSDictionary?
+        let result = NSAppleScript(source: "tell application \"Safari\" to do JavaScript \"\(javaScript)\" in front document")?
+            .executeAndReturnError(&error)
+        return (result?.stringValue, error)
+    }
+
+    @objc func floatVideo() {
+        func tell(_ message: String, _ detail: String) {
+            UserDefaults.standard.set(message, forKey: "lastFloat")  // the only trace of what Safari said: `defaults read` shows it
+            NSApp.activate(ignoringOtherApps: true)
+            let alert = NSAlert()
+            alert.messageText = message
+            alert.informativeText = detail
+            alert.runModal()
+        }
+        guard !NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.Safari").isEmpty else {
+            return tell("Safari is not open", "Open the video in Safari, then try again.")
+        }
+        // The largest video on the page is the one being watched; the rest are previews and ads.
+        let pick = "var v=Array.from(document.querySelectorAll('video')).sort(function(a,b){return b.clientWidth*b.clientHeight-a.clientWidth*a.clientHeight})[0];"
+        let (answer, error) = askSafari("(function(){\(pick)if(!v)return 'none';var to=v.webkitPresentationMode==='picture-in-picture'?'inline':'picture-in-picture';v.webkitSetPresentationMode(to);return to})()")
+        if let error {
+            let message = error[NSAppleScript.errorMessage] as? String ?? "Safari did not answer"
+            return tell(message, error[NSAppleScript.errorNumber] as? Int == -1743
+                ? "Allow LogoSwitch to control Safari in System Settings → Privacy & Security → Automation."
+                : message.contains("Allow JavaScript")
+                ? "In Safari's Settings window, open the Developer tab (behind the » button if the window is narrow) and tick Allow JavaScript from Apple Events. Safari asks for your password."
+                : "Open the video in a Safari window, then try again.")
+        }
+        if answer == "none" { return tell("No video found in Safari's front tab", "Bring the tab with the video to the front of Safari's front window.") }
+        guard answer == "picture-in-picture" else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {  // Safari ignores the request without saying so when it does not trust it
+            let (mode, _) = self.askSafari("(function(){\(pick)return v?v.webkitPresentationMode:'none'})()")
+            if mode == "inline" { tell("Safari did not float the video", "Use Safari's own control: right-click the speaker icon in the address bar and choose Enter Picture in Picture.") }
+            else { UserDefaults.standard.set(mode ?? "no answer", forKey: "lastFloat") }
         }
     }
 

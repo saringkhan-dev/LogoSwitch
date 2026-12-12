@@ -18,6 +18,8 @@
 	<string>14.0</string>
 	<key>LSUIElement</key>
 	<true/>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>"Float Safari Video" asks Safari to show the video of its front tab in Picture in Picture.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>The "Follow Ambient Sound" effect measures how loud the room is to set the logo's brightness. Nothing is recorded or kept.</string>
 </dict>

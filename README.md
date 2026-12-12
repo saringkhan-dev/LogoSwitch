@@ -33,6 +33,18 @@ lets you dim it, switch it off and on, and make it pulse, without a password.
 - **Brightness slider.**
 - **Effects:** Breathe, and Wave, which rolls the light between the Mac's two keyboard light zones.
 
+**Floating video**
+
+- **Float Safari Video** in the menu puts the video of Safari's front tab, a YouTube video
+  for example, into Safari's own Picture in Picture: a small floating window with only the video, which stays on
+  top and keeps playing while you work elsewhere. Choose it again to put the video back in the page.
+- One-time setup: in Safari, Settings → Advanced → *Show features for web developers*, then Settings → Developer →
+  *Allow JavaScript from Apple Events*. macOS also asks once whether LogoSwitch may control Safari.
+- **Know what that setting does before turning it on.** It lets every app you have allowed to control Safari
+  run scripts inside your open pages, signed-in ones included, not only LogoSwitch. If you would rather leave it
+  off, Safari does the same by itself: right-click the speaker icon in the address bar and choose
+  *Enter Picture in Picture*.
+
 **App**
 
 - Open at Login.
@@ -122,6 +134,8 @@ Effects are a 20 Hz timer that computes a brightness from the time and writes it
 
 - **Follow Ambient Sound** uses the microphone only to measure loudness. Nothing is recorded, stored or sent.
   macOS asks for permission the first time and shows its orange indicator while the effect runs.
+- **Float Safari Video** sends Safari one instruction: float the largest video of the front tab. It reads
+  nothing else from the page.
 - **Update checks** make one request to `api.github.com` at launch and when you choose Check for Updates.
 - There is no analytics and no other network use.
 
