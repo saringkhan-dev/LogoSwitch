@@ -40,6 +40,29 @@ lets you dim it, switch it off and on, and make it pulse, without a password.
   top and keeps playing while you work elsewhere. Choose it again to put the video back in the page.
 - One-time setup: in Safari, Settings → Advanced → *Show features for web developers*, then Settings → Developer →
   *Allow JavaScript from Apple Events*. macOS also asks once whether LogoSwitch may control Safari.
+- **F7 / F9 Go Back / Forward** (off until you tick it) makes F7 go back a page and F9 go forward again.
+  - *Safari only, no extra permission.* Works in Safari's front tab, like its own back and forward buttons, and
+    only while Safari is in front; in every other app the two keys still change track. macOS itself turns the two
+    keys into F18 and F19 while Safari is in front, so LogoSwitch never sees any other key. A page that runs no
+    script (the Start Page, a PDF) cannot be left this way.
+  - *Every app, with Accessibility.* When you tick the option macOS offers to let LogoSwitch use Accessibility
+    (System Settings → Privacy & Security → Accessibility). If you allow it, F7 and F9 type Command-[ and
+    Command-] in whatever app is in front: Finder, Safari, Chrome, System Settings. The keys then no longer change
+    track anywhere, and in a text editor those shortcuts change the indent instead. **Accessibility is a strong
+    permission:** it lets an app press keys and click for you in any app. LogoSwitch only ever types those two
+    shortcuts, but allow it only if you trust where your copy came from. After each update macOS forgets the
+    permission: remove LogoSwitch from the Accessibility list and add it again. The menu item reads
+    "… in Safari" whenever the permission is not in force, and *Use F7 / F9 in Every App…* below it opens the
+    Accessibility list.
+  - It is the media function of the keys that changes. With *Use F1, F2, etc. keys as standard function keys* on,
+    plain F7 and F9 are left alone and fn-F7 / fn-F9 go back and forward. On other keyboards the previous / next
+    track keys do the same.
+  - While the keys are changed, a real F18 or F19 key (extended keyboards) goes back and forward too, instead of
+    what you bound to it.
+  - Keyboard layouts with no Command-[ key (German, French) get Safari only, even with Accessibility.
+  - Key remaps of your own (`hidutil`) are kept, per keyboard.
+  - If LogoSwitch is ever killed while the keys are remapped and they stay dead, run
+    `/Applications/LogoSwitch.app/Contents/MacOS/LogoSwitch --page-keys off`, or log out.
 - **Know what that setting does before turning it on.** It lets every app you have allowed to control Safari
   run scripts inside your open pages, signed-in ones included, not only LogoSwitch. If you would rather leave it
   off, Safari does the same by itself: right-click the speaker icon in the address bar and choose

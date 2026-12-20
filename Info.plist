@@ -19,7 +19,7 @@
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>"Float Safari Video" asks Safari to show the video of its front tab in Picture in Picture.</string>
+	<string>"Float Safari Video" asks Safari to show the video of its front tab in Picture in Picture, and the F7 / F9 option asks it to go back or forward a page.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>The "Follow Ambient Sound" effect measures how loud the room is to set the logo's brightness. Nothing is recorded or kept.</string>
 </dict>

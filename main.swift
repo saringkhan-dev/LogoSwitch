@@ -1,5 +1,7 @@
 import AppKit
 import AVFoundation
+import Carbon.HIToolbox
+import IOKit.hidsystem
 import ServiceManagement
 
 // Private framework behind both the logo and the keyboard controls. No password needed, but a macOS update may break it.
@@ -44,6 +46,61 @@ func isNewer(_ version: String) -> Bool { version.compare(currentVersion, option
 
 // Undoes Apple's permanent off switch (support.apple.com/149248). Needs admin: macOS asks for the password itself.
 let systemOnCommand = "defaults delete com.apple.CoreBrightness LEBacklightMode || true"
+
+// F7 and F9 go back and forward in Safari instead of changing track. This keyboard turns them into the HID usages
+// Rewind and Fast Forward (ioreg FnFunctionUsageMap), which macOS reads as previous / next track on a tap; other
+// keyboards send Scan Previous / Next Track for the same keys, so both pairs are covered. A media key cannot be a
+// hot key, so while the option is on and Safari is in front, the keyboards turn those usages into F18 and F19 (the
+// remap that `hidutil property --set UserKeyMapping` makes) and F18 / F19 are hot keys for just that long. In
+// every other app the keys stay what they were. That much needs no permission: the app never sees any other key.
+// If the user also lets LogoSwitch use Accessibility, the keys work in every app instead: they are remapped all
+// the time and a press types Command-[ or Command-], the usual back and forward shortcuts.
+// With "Use F1, F2, etc. as standard function keys" on, F7 and F9 are plain F7 and F9 and are left alone; fn-F7
+// and fn-F9 are the media keys then.
+// shortcut: a crash or `kill` while the keys are remapped leaves F7 and F9 as F18 and F19 until LogoSwitch runs
+// again, `--page-keys off`, or logging out; restore from a signal handler if that bites.
+// shortcut: a real F18 or F19 key (extended keyboards) also goes back / forward while the remap is in force,
+// instead of what the user bound to it; there are no two spare keys macOS knows that no keyboard has.
+let pageKeys: [(usages: [UInt64], becomes: UInt64, keyCode: Int, go: String, bracket: String)] =
+    [([0xC000000B4, 0xC000000B6], 0x70000006D, kVK_F18, "back", "["),
+     ([0xC000000B3, 0xC000000B5], 0x70000006E, kVK_F19, "forward", "]")]
+let pageKeySignature: OSType = 0x4C475357
+
+// Sets or clears the remap on each keyboard, in that keyboard's own list, so remaps the user made (for one
+// keyboard or for all) stay as they are and a list that is already right is not written. Calling it again is how
+// a lost remap or a newly connected keyboard is caught. Returns how many keyboards carry the remap afterwards.
+@discardableResult func remapPageKeys(_ on: Bool) -> Int {
+    let system = IOHIDEventSystemClientCreateSimpleClient(kCFAllocatorDefault)
+    let key = "UserKeyMapping" as CFString, from = "HIDKeyboardModifierMappingSrc", to = "HIDKeyboardModifierMappingDst"
+    let ours = pageKeys.flatMap { key in key.usages.map { [from: NSNumber(value: $0), to: NSNumber(value: key.becomes)] } }
+    var carrying = 0
+    for service in IOHIDEventSystemClientCopyServices(system) as? [IOHIDServiceClient] ?? []  // keyboards and media-key devices
+    where IOHIDServiceClientConformsTo(service, 0x01, 0x06) != 0 || IOHIDServiceClientConformsTo(service, 0x0C, 0x01) != 0 {
+        let old = IOHIDServiceClientCopyProperty(service, key) as? [[String: Any]] ?? []
+        let kept = old.filter { entry in !ours.contains { $0[from] == entry[from] as? NSNumber } }
+        let new = on ? kept + ours : kept
+        if !(old as NSArray).isEqual(to: new) { IOHIDServiceClientSetProperty(service, key, new as CFArray) }
+        let now = IOHIDServiceClientCopyProperty(service, key) as? [[String: Any]] ?? []
+        if ours.allSatisfy({ mine in now.contains { $0[from] as? NSNumber == mine[from] } }) { carrying += 1 }
+    }
+    return carrying
+}
+
+// The key that types this character with Command held, in this keyboard layout: the one a Command shortcut for it
+// needs. nil when the layout has no such key (German and French have no Command-[).
+func commandKey(typing character: String, in layout: TISInputSource) -> CGKeyCode? {
+    guard let property = TISGetInputSourceProperty(layout, kTISPropertyUnicodeKeyLayoutData) else { return nil }
+    let data = Unmanaged<CFData>.fromOpaque(property).takeUnretainedValue() as Data
+    return data.withUnsafeBytes { bytes in
+        (0..<128).first { code in
+            var deadKeys: UInt32 = 0, length = 0, typed = [UniChar](repeating: 0, count: 4)
+            UCKeyTranslate(bytes.bindMemory(to: UCKeyboardLayout.self).baseAddress, UInt16(code), UInt16(kUCKeyActionDown),
+                           UInt32(cmdKey >> 8), UInt32(LMGetKbdType()), OptionBits(kUCKeyTranslateNoDeadKeysMask),
+                           &deadKeys, 4, &length, &typed)
+            return String(utf16CodeUnits: typed, count: length) == character
+        }.map { CGKeyCode($0) }
+    }
+}
 
 final class Logo {
     private let client = (NSClassFromString("BrightnessSystemClient") as? NSObject.Type)?.init()
@@ -256,6 +313,13 @@ func statusIcon(lit: Bool, percent: Double, description: String) -> NSImage {
 //   LogoSwitch --set 50 (percent) | 0 | auto | toggle      LogoSwitch --keyboard 0.3
 //   LogoSwitch --icon out.png   renders the menu bar icon (on, half, off) for a look at the drawing
 //   LogoSwitch --check-update   prints the installed and the latest released version
+//   LogoSwitch --page-keys off  gives F7 and F9 back if the app died with them remapped (on: remap only)
+if let i = CommandLine.arguments.firstIndex(of: "--page-keys"), CommandLine.arguments.count > i + 1 {
+    let layout = TISCopyCurrentKeyboardLayoutInputSource().takeRetainedValue()
+    print("keyboards carrying the remap=\(remapPageKeys(CommandLine.arguments[i + 1] == "on"))",
+          "Command-[ and Command-] keys in this layout=\(pageKeys.map { commandKey(typing: $0.bracket, in: layout).map { "\($0)" } ?? "none" })")
+    exit(0)
+}
 if CommandLine.arguments.contains("--check-update") {
     fetchLatestVersion { latest in
         print("current=\(currentVersion) latest=\(latest ?? "unreachable") update=\(latest.map(isNewer) ?? false)")
@@ -313,6 +377,10 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let keyEffectsItem = NSMenuItem(title: "Keyboard Effect", action: nil, keyEquivalent: "")
     let loginItem = NSMenuItem(title: "Open at Login", action: #selector(toggleLogin), keyEquivalent: "")
     let updateItem = NSMenuItem(title: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "")
+    let pageItem = NSMenuItem(title: "F7 / F9 Go Back / Forward in Safari", action: #selector(togglePageKeys), keyEquivalent: "")
+    let everyAppItem = NSMenuItem(title: "Use F7 / F9 in Every App…", action: #selector(askEveryApp), keyEquivalent: "")
+    var pageHotKeys: [EventHotKeyRef] = []
+    var ignorePressesUntil = Date.distantPast
 
     var timer: Timer?
     var effectStart = Date()
@@ -363,10 +431,23 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
                       toggleItem, autoItem, effectsItem, .separator(),
                       NSMenuItem(title: "Keyboard Backlight", action: nil, keyEquivalent: ""),
                       sliderItem(keyboardSlider, label: "Keyboard brightness"), keyEffectsItem, .separator(),
-                      NSMenuItem(title: "Float Safari Video", action: #selector(floatVideo), keyEquivalent: ""), .separator(),
+                      NSMenuItem(title: "Float Safari Video", action: #selector(floatVideo), keyEquivalent: ""), pageItem, everyAppItem, .separator(),
                       loginItem, updateItem, .separator(),
                       NSMenuItem(title: "Quit LogoSwitch", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")]
         statusItem.menu = menu
+        var hotKeyPressed = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
+            var id = EventHotKeyID()
+            guard GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil,
+                                    MemoryLayout<EventHotKeyID>.size, nil, &id) == noErr,
+                  id.signature == pageKeySignature, pageKeys.indices.contains(Int(id.id)) else { return OSStatus(eventNotHandledErr) }
+            delegate.turnPage(Int(id.id))
+            return noErr
+        }, 1, &hotKeyPressed, nil, nil)
+        // While the option is off, the system's key remaps are not touched at all.
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification,
+                                                          object: nil, queue: .main) { _ in if self.pageKeysOn { self.applyPageKeys() } }
+        if pageKeysOn { applyPageKeys() }
         if effect == .sound { startMic() }
         syncTimer()
         refresh()
@@ -378,6 +459,7 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     func applicationWillTerminate(_ notification: Notification) {  // leave steady lights behind, not ones frozen mid-swing
         if logoRunning { logo.level = nits(percent: peak) }
         if keysRunning { keyboard.brightness = Float(keyPeak) }
+        if pageKeysOn { remapPageKeys(false) }  // without the app, F18 and F19 would do nothing
     }
 
     func sliderItem(_ slider: NSSlider, label: String) -> NSMenuItem {
@@ -431,6 +513,9 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
         keyboardSlider.isEnabled = keys != nil
         if let keys { keyboardSlider.floatValue = keysRunning ? Float(keyPeak) : keys }
         loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        pageItem.state = pageKeysOn ? .on : .off
+        pageItem.title = AXIsProcessTrusted() ? "F7 / F9 Go Back / Forward" : "F7 / F9 Go Back / Forward in Safari"  // which of the two is in force
+        everyAppItem.isHidden = !pageKeysOn || AXIsProcessTrusted()  // the way from Safari only to every app
         statusItem.button?.toolTip = status
         statusItem.button?.image = statusIcon(lit: lit, percent: shown, description: status)
     }
@@ -574,9 +659,10 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // which keeps playing when Safari is covered. Again puts the video back in the page.
     // Needs Safari's "Allow JavaScript from Apple Events" and the user's OK to control Safari.
     // shortcut: Safari only, and only a <video> of the page itself (not one inside a frame from another site).
-    func askSafari(_ javaScript: String) -> (String?, NSDictionary?) {  // no double quotes or backslashes in javaScript
+    // No double quotes or backslashes in javaScript. 120 seconds is AppleScript's own patience.
+    func askSafari(_ javaScript: String, patience seconds: Int = 120) -> (String?, NSDictionary?) {
         var error: NSDictionary?
-        let result = NSAppleScript(source: "tell application \"Safari\" to do JavaScript \"\(javaScript)\" in front document")?
+        let result = NSAppleScript(source: "with timeout of \(seconds) seconds\ntell application \"Safari\" to do JavaScript \"\(javaScript)\" in front document\nend timeout")?
             .executeAndReturnError(&error)
         return (result?.stringValue, error)
     }
@@ -611,6 +697,75 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if mode == "inline" { tell("Safari did not float the video", "Use Safari's own control: right-click the speaker icon in the address bar and choose Enter Picture in Picture.") }
             else { UserDefaults.standard.set(mode ?? "no answer", forKey: "lastFloat") }
         }
+    }
+
+    var pageKeysOn: Bool {
+        get { UserDefaults.standard.bool(forKey: "pageKeys") }
+        set { UserDefaults.standard.set(newValue, forKey: "pageKeys") }
+    }
+    var safariInFront: Bool { NSWorkspace.shared.frontmostApplication?.bundleIdentifier == "com.apple.Safari" }
+
+    @objc func togglePageKeys() {
+        pageKeysOn.toggle()
+        // The system's own dialog offers Accessibility, for every app instead of Safari only. Deny keeps Safari only.
+        if pageKeysOn { _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary) }
+        applyPageKeys()
+        refresh()
+    }
+
+    // Every app (Finder, Chrome, ...) needs Accessibility, and only the user can switch that on. macOS's dialog
+    // puts LogoSwitch in the list; the pane is opened too because the dialog is not shown a second time when an
+    // entry of an older copy is still there. The next switch of app picks the permission up (applyPageKeys).
+    @objc func askEveryApp() {
+        _ = AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")!)
+    }
+
+    // Without Accessibility the keys are only remapped while Safari is in front, so they still change track
+    // everywhere else. Runs on every switch of app while the option is on, and each time puts the keyboards and
+    // the hot keys in the state they should be in, whatever they were.
+    func applyPageKeys() {
+        let wanted = pageKeysOn && (AXIsProcessTrusted() || safariInFront)
+        remapPageKeys(wanted)
+        if !wanted {
+            pageHotKeys.forEach { UnregisterEventHotKey($0) }
+            pageHotKeys = []
+        } else if pageHotKeys.isEmpty {
+            for (n, key) in pageKeys.enumerated() {
+                var hotKey: EventHotKeyRef?
+                RegisterEventHotKey(UInt32(key.keyCode), 0, EventHotKeyID(signature: pageKeySignature, id: UInt32(n)),
+                                    GetApplicationEventTarget(), 0, &hotKey)
+                if let hotKey { pageHotKeys.append(hotKey) }
+            }
+        }
+    }
+
+    // Same as Safari's own back and forward buttons, for the front tab. A beep is the only sign that nothing
+    // happened; `defaults read` shows why.
+    // shortcut: without Accessibility, a page that runs no script (the Start Page, a PDF) cannot be left this way.
+    // shortcut: a layout with no Command-[ key gets Safari only even with Accessibility; its apps use another
+    // shortcut for Back, which would have to be read from each app's menu.
+    func turnPage(_ key: Int) {
+        guard Date() > ignorePressesUntil else { return }
+        if AXIsProcessTrusted() {  // any app, and Safari pages that run no script too
+            if let bracket = commandKey(typing: pageKeys[key].bracket, in: TISCopyCurrentKeyboardLayoutInputSource().takeRetainedValue()) {
+                for down in [true, false] {
+                    let press = CGEvent(keyboardEventSource: nil, virtualKey: bracket, keyDown: down)
+                    press?.flags = .maskCommand
+                    press?.post(tap: .cghidEventTap)
+                }
+                return UserDefaults.standard.set("typed Command-\(pageKeys[key].bracket)", forKey: "lastPage")
+            }
+            UserDefaults.standard.set("this keyboard layout has no Command-\(pageKeys[key].bracket) key", forKey: "lastPage")
+        }
+        guard safariInFront else { return NSSound.beep() }
+        // Safari is given 2 seconds: this runs on the main thread, and a busy Safari must not freeze the menu
+        // and the light effects. Presses that queued up behind a slow answer are dropped, not answered one by one.
+        let asked = Date()
+        let (_, error) = askSafari("history.\(pageKeys[key].go)()", patience: 2)
+        if Date().timeIntervalSince(asked) > 1 { ignorePressesUntil = Date() + 0.3 }
+        UserDefaults.standard.set(error?[NSAppleScript.errorMessage] as? String ?? pageKeys[key].go, forKey: "lastPage")
+        if error != nil { NSSound.beep() }
     }
 
     @objc func toggleLogin() {
