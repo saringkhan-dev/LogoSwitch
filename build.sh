@@ -7,4 +7,6 @@ mkdir -p LogoSwitch.app/Contents/MacOS LogoSwitch.app/Contents/Resources
 cp Info.plist LogoSwitch.app/Contents/
 cp AppIcon.icns LogoSwitch.app/Contents/Resources/
 swiftc -O -target arm64-apple-macos14.0 main.swift -o LogoSwitch.app/Contents/MacOS/LogoSwitch
-codesign --force --sign - LogoSwitch.app
+# Ad hoc unless IDENTITY names a code-signing certificate in your keychain. macOS ties permissions such as
+# Accessibility to the signature: an ad hoc build is a new app to it every time, a certificate stays the same app.
+codesign --force --sign "${IDENTITY:--}" LogoSwitch.app

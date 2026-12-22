@@ -50,8 +50,9 @@ lets you dim it, switch it off and on, and make it pulse, without a password.
     Command-] in whatever app is in front: Finder, Safari, Chrome, System Settings. The keys then no longer change
     track anywhere, and in a text editor those shortcuts change the indent instead. **Accessibility is a strong
     permission:** it lets an app press keys and click for you in any app. LogoSwitch only ever types those two
-    shortcuts, but allow it only if you trust where your copy came from. After each update macOS forgets the
-    permission: remove LogoSwitch from the Accessibility list and add it again. The menu item reads
+    shortcuts, but allow it only if you trust where your copy came from. From 1.0.6 on an update keeps the
+    permission. Coming from 1.0.5 or older, or if it is ever lost, remove LogoSwitch from the Accessibility
+    list and add it again. The menu item reads
     "… in Safari" whenever the permission is not in force, and *Use F7 / F9 in Every App…* below it opens the
     Accessibility list.
   - It is the media function of the keys that changes. With *Use F1, F2, etc. keys as standard function keys* on,
@@ -144,7 +145,9 @@ Effects are a 20 Hz timer that computes a brightness from the time and writes it
   Effects are paced for it, and Follow Ambient Sound lags the sound by about that much.
 - **Effects touch the screen brightness.** While a logo effect runs, LogoSwitch re-applies the current
   screen brightness about 20 times a second. If a brightness key press seems to be ignored, stop the effect.
-- **Not notarized.** The app is ad-hoc signed, not signed with an Apple Developer ID. The install script
+- **Not notarized.** The app is signed with a self-signed certificate (the same one for every release, so
+  macOS keeps its permissions across updates), not with an Apple Developer ID. A copy you build yourself is
+  ad-hoc signed and is a new app to macOS after every build. The install script
   works because `curl` does not flag its downloads; you are trusting this repository instead of Apple's check.
 - **Apple's off switch wins.** If the logo was turned off with Apple's Terminal command
   (`LEBacklightMode`), LogoSwitch shows **Turn Logo Light On (asks for password)** and needs an
